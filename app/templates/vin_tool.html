@@ -28,6 +28,19 @@
 .where { margin-top: 18px; font-size: 14px; }
 .where summary { cursor: pointer; color: #fff; font-weight: 600; }
 .where p { margin-top: 6px; max-width: 60ch; }
+.scan { margin-top: 12px; display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; max-width: 680px; }
+.scan .cam { font: inherit; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 18px; border-radius: var(--r-sm); background: rgba(255,255,255,.1); border: 1.5px solid rgba(255,255,255,.28); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; }
+.scan .cam:hover { background: rgba(255,255,255,.16); }
+.scan .cam svg { width: 22px; height: 22px; color: var(--gold); }
+.scan .alt { color: #cfe0de; font-size: 14px; text-decoration: underline; cursor: pointer; }
+.scan input:focus-visible + span, .scan label:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
+.scan-note { margin-top: 12px; max-width: 680px; padding: 10px 14px; border-radius: var(--r-sm); background: rgba(232,178,58,.14); color: #fff; font-size: 14.5px; }
+.scan-note b { letter-spacing: .06em; }
+.scanning { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: center; }
+.scanning img { width: 120px; height: 90px; object-fit: cover; border-radius: 10px; background: var(--line); }
+.bar { height: 8px; border-radius: 99px; background: var(--teal-50); overflow: hidden; margin-top: 10px; }
+.bar i { display: block; height: 100%; width: 8%; background: var(--teal); border-radius: 99px; transition: width .3s; }
+.tips { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 .examples { margin-top: 12px; font-size: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .examples button { border: 1.5px solid rgba(223, 236, 235, .22); background: none; color: #fff; border-radius: 999px; padding: 6px 12px; font-weight: 600; min-height: 36px; }
 
@@ -76,6 +89,11 @@
    <button class="btn btn-gold" type="submit" id="lookup-btn">Check</button>
   </form>
   <div class="counter" id="counter" aria-live="polite"></div>
+  <div class="scan">
+   <button type="button" class="cam" id="vin-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scan the VIN with your camera</span></button>
+   <label class="alt">or use a photo you already took<input type="file" accept="image/*" id="vin-photo-pick" class="sr-only"></label>
+  </div>
+  <div class="scan-note" id="scan-note" hidden></div>
   <details class="where">
    <summary>Where do I find my VIN?</summary>
    <p>Look at the bottom corner of the windscreen on the driver's side, the sticker inside the driver's door, or your vehicle registration papers. Japanese imports often show a chassis number like NZE121-1234567 instead.</p>
@@ -93,6 +111,7 @@
 </main>
 
 <script src="/static/site.js?v=11"></script>
+<script src="/static/vinscan.js?v=1" defer></script>
 <script>
 (function () {
  'use strict';
@@ -218,6 +237,54 @@
    })
    .finally(function () { clearTimeout(t); btn.disabled = false; });
  }
+
+ // ---- Scan the VIN from a photo ----
+ var scanning = false;
+ function onPhoto(e) {
+  var file = e.target.files && e.target.files[0];
+  try { e.target.value = ''; } catch (x) {}
+  if (!file || scanning) return;
+  if (!window.SAZVinScan) { toast('The scanner is still loading. Try again in a moment.'); return; }
+  scanning = true;
+  $('scan-note').hidden = true;
+  var url = URL.createObjectURL(file);
+  out.innerHTML = '<section class="panel scanning"><img src="' + url + '" alt="Your photo"><div><b id="scan-msg">Opening the photo…</b>' +
+   '<div class="bar"><i id="scan-bar"></i></div><p class="fine muted" style="margin:8px 0 0">This happens on your phone. The photo isn\'t uploaded.</p></div></section>';
+  out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  var steps = 0;
+  window.SAZVinScan.scan(file, function (msg, p) {
+   var m = $('scan-msg'), b = $('scan-bar');
+   if (m) m.textContent = msg;
+   if (b) b.style.width = (typeof p === 'number' ? Math.max(8, Math.round(p * 100)) : Math.min(90, 8 + (++steps) * 6)) + '%';
+  }).then(function (r) {
+   if (!r.value) { scanFailed(url, r.text); return; }
+   URL.revokeObjectURL(url);
+   gotResult(r);
+  }).catch(function (err) {
+   scanFailed(url, '', err && err.message);
+  }).finally(function () { scanning = false; });
+ }
+ function scanFailed(url, text, why) {
+  out.innerHTML = '<section class="panel scanning"><img src="' + url + '" alt="Your photo"><div><h3 style="margin:0">' + esc(why || 'We couldn\'t find a VIN in this photo') + '</h3>' +
+   '<ul class="tips"><li>Get close so the VIN fills most of the photo.</li><li>Hold the phone steady and tap the screen to focus.</li><li>Tilt a little to avoid glare on the windscreen.</li><li>Try the sticker in the driver\'s door frame, or the registration papers.</li></ul>' +
+   '<p style="margin:10px 0 0"><button type="button" class="btn btn-primary" id="retry-cam">Try the live camera</button> or type it in the box above.</p></div></section>';
+  var rc = $('retry-cam'); if (rc) rc.addEventListener('click', function () { $('vin-cam').click(); });
+ }
+ function gotResult(r) {
+  input.value = r.value; counter();
+  var note = r.kind === 'chassis'
+   ? 'We read the chassis number <b>' + esc(r.value) + '</b>.'
+   : 'We read <b>' + esc(r.value) + '</b>' + (r.via === 'barcode' ? ' from the barcode' : '') + '.';
+  $('scan-note').innerHTML = note + (r.checked ? ' The check digit adds up.' : ' Check it against the car, and fix any wrong letter above.');
+  $('scan-note').hidden = false;
+  lookup();
+ }
+ $('vin-cam').addEventListener('click', function () {
+  if (!window.SAZVinScan) { toast('The scanner is still loading. Try again in a moment.'); return; }
+  $('scan-note').hidden = true;
+  window.SAZVinScan.openCamera(gotResult, function (file) { onPhoto({ target: { files: [file], value: '' } }); });
+ });
+ $('vin-photo-pick').addEventListener('change', onPhoto);
 
  $('vin-form').addEventListener('submit', function (e) { e.preventDefault(); lookup(); });
  input.addEventListener('input', counter);

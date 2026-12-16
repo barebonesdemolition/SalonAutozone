@@ -225,6 +225,10 @@ async def cache_static_files(request: Request, call_next):
         if path.startswith("/uploads/"):
             # Upload names are random and never reused.
             response.headers["Cache-Control"] = "public, max-age=2592000, immutable"
+        elif path.startswith("/static/ocr/v"):
+            # The VIN photo reader (about 7 MB). The folder name changes with each
+            # version, so phones download it once and keep it.
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         elif path.startswith("/static/"):
             # Pages link to CSS/JS with ?v=N, bumped when the file changes.
             versioned = "v=" in (request.url.query or "")

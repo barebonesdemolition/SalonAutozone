@@ -36,6 +36,8 @@
 .grid3 { display: grid; gap: 0 12px; grid-template-columns: 1fr; }
 @media (min-width: 560px) { .grid3 { grid-template-columns: 1fr 1fr 1fr; } }
 .vin-row { display: flex; gap: 8px; }
+.vin-row .scan-btn { flex: none; cursor: pointer; }
+.vin-row .scan-btn svg { width: 20px; height: 20px; }
 .vin-row .input { text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
 .check { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-weight: 600; }
 .check input { width: 20px; height: 20px; accent-color: var(--teal); }
@@ -62,7 +64,7 @@
   <h2 id="form-title">Add a car</h2>
   <form id="car-form" novalidate>
    <label class="field"><span>VIN (optional)</span>
-    <div class="vin-row"><input class="input" id="vin" maxlength="17" placeholder="17-character VIN" autocomplete="off"><button type="button" class="btn btn-ghost" id="fill">Fill in</button></div>
+    <div class="vin-row"><input class="input" id="vin" maxlength="17" placeholder="17-character VIN" autocomplete="off"><button type="button" class="btn btn-ghost scan-btn" id="vin-cam" title="Scan the VIN with your camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scan</span></button><button type="button" class="btn btn-ghost" id="fill">Fill in</button></div>
    </label>
    <div class="grid3">
     <label class="field"><span>Make</span><select class="select" id="make"></select></label>
@@ -81,6 +83,7 @@
  </section>
 </main>
 <script src="/static/site.js?v=11"></script>
+<script src="/static/vinscan.js?v=1" defer></script>
 <script>
 (function () {
  'use strict';
@@ -162,6 +165,21 @@
   $('primary').checked = !cars.length;
  }
  $('cancel').addEventListener('click', function () { resetForm(); setStatus(''); });
+
+ function scanPhoto(file) {
+  setStatus('Reading the photo…');
+  window.SAZVinScan.scan(file, function (msg) { setStatus(msg); }).then(useScan)
+   .catch(function (err) { setStatus((err && err.message) || 'We couldn\'t read that photo.', 'err'); });
+ }
+ function useScan(r) {
+  if (!r.value || r.kind !== 'vin') { setStatus('We couldn\'t find a 17-character VIN. Get closer, avoid glare, or type it in.', 'err'); return; }
+  $('vin').value = r.value;
+  $('fill').click();
+ }
+ $('vin-cam').addEventListener('click', function () {
+  if (!window.SAZVinScan) { setStatus('The scanner is still loading. Try again in a moment.', 'err'); return; }
+  window.SAZVinScan.openCamera(useScan, scanPhoto);
+ });
 
  $('fill').addEventListener('click', function () {
   var vin = $('vin').value.replace(/\s+/g, '').toUpperCase();
