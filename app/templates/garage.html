@@ -35,8 +35,11 @@
 .add h2 { font-size: 22px; }
 .grid3 { display: grid; gap: 0 12px; grid-template-columns: 1fr; }
 @media (min-width: 560px) { .grid3 { grid-template-columns: 1fr 1fr 1fr; } }
-.vin-row { display: flex; gap: 8px; }
-.vin-row .scan-btn { flex: none; cursor: pointer; }
+.vin-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.vin-row .input { flex: 1 1 100%; }
+.vin-row .btn { flex: 1 1 0; }
+@media (min-width: 560px) { .vin-row .input { flex: 1 1 auto; width: auto; } .vin-row .btn { flex: none; } }
+.vin-row .scan-btn { cursor: pointer; }
 .vin-row .scan-btn svg { width: 20px; height: 20px; }
 .vin-row .input { text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
 .check { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-weight: 600; }

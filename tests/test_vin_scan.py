@@ -26,6 +26,7 @@ def test_pages_have_scan_buttons():
     page = client.get("/vin-tool").text
     assert 'id="vin-cam"' in page and 'id="vin-photo-pick"' in page and "/static/vinscan.js" in page
     assert 'id="vin-cam"' in client.get("/garage").text
+    assert 'id="vin-cam"' in client.get("/sell").text  # people selling their car
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
