@@ -1,0 +1,76 @@
+name: Nightly database backup
+
+# Every night at 02:00 (Freetown time = UTC) this copies the live database, locks the copy
+# with a passphrase, and keeps it for 30 days under Actions > this workflow > the run's files.
+# The repository is public, so the copy is ALWAYS encrypted before it is stored.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   BACKUP_DATABASE_URL  the Neon connection string (the same one Render uses is fine)
+#   BACKUP_PASSPHRASE    a long passphrase only you know; without it a backup can't be opened
+# How to restore: docs/BACKUPS.md
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the secrets are set
+        id: check
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB" ] || [ -z "$PASS" ]; then
+            echo "::warning::Backups are not set up yet: add BACKUP_DATABASE_URL and BACKUP_PASSPHRASE as repository secrets."
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+          elif [ "${#PASS}" -lt 16 ]; then
+            echo "::error::BACKUP_PASSPHRASE is too short. Use at least 16 characters."
+            exit 1
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the Postgres tools (same version as Neon)
+        if: steps.check.outputs.ready == 'yes'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Copy and lock the database
+        if: steps.check.outputs.ready == 'yes'
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          # The app's address may say postgresql+asyncpg://; pg_dump wants postgresql://
+          URL="${DB/postgresql+asyncpg:/postgresql:}"
+          case "$URL" in *sslmode=*) ;; *\?*) URL="$URL&sslmode=require" ;; *) URL="$URL?sslmode=require" ;; esac
+          NAME="salonautozone-$(date -u +%Y-%m-%d)"
+          umask 077
+          /usr/lib/postgresql/18/bin/pg_dump --format=custom --no-owner --no-privileges --dbname="$URL" --file=backup.dump
+          SIZE=$(stat -c %s backup.dump)
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+              --output "$NAME.dump.gpg" backup.dump 3<<<"$PASS"
+          shred -u backup.dump
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "Backup made: $NAME ($SIZE bytes before encryption)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the locked copy for 30 days
+        if: steps.check.outputs.ready == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

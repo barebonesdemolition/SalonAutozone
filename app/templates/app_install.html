@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Get the app · SalonAutoZone</title>
+<meta name="description" content="Install SalonAutoZone on your phone: car parts and cars across Sierra Leone, one tap away.">
+<meta name="theme-color" content="#0e2a2b">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/icon-64.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" data-saz-font media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap"></noscript>
+<link rel="stylesheet" href="/static/ui.css?v=8">
+<link rel="stylesheet" href="/static/chrome.css?v=6">
+<style>
+.page { max-width: 640px; padding-bottom: 56px; }
+.hero { display: flex; gap: 18px; align-items: center; margin: 26px 0 8px; }
+.hero img { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 6px 18px rgba(14,42,43,.2); }
+.hero h1 { font-size: clamp(28px, 7vw, 38px); margin: 0; font-variation-settings: "wdth" 80; }
+.sub { color: var(--muted); margin: 0 0 18px; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 18px; margin-top: 14px; }
+.box h2 { font-size: 19px; margin: 0 0 8px; }
+.steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 8px; }
+.perks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.perks li { display: flex; gap: 10px; align-items: flex-start; }
+.perks li b { display: block; }
+.perks .ic { flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--teal-50); color: var(--teal); display: grid; place-items: center; font-weight: 800; }
+.done { text-align: center; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap page">
+ <div class="hero"><img src="/static/icon-192.png" alt="SalonAutoZone app icon"><div><h1>Get the app</h1><p class="sub" style="margin:4px 0 0">Free. No app store needed. Uses very little space.</p></div></div>
+
+ <div class="box done" id="installed" hidden><h2>You’re using the app</h2><p class="sub">SalonAutoZone is on your home screen. Turn on alerts so you hear about your orders.</p><a class="btn btn-primary" href="/alerts">Turn on alerts</a></div>
+
+ <div class="box" id="one-tap" hidden>
+  <h2>Install in one tap</h2>
+  <p class="sub">Your phone will ask you to confirm. The app appears on your home screen.</p>
+  <button class="btn btn-primary btn-lg btn-block" id="install" type="button">Install SalonAutoZone</button>
+  <p class="hint" id="msg" role="status"></p>
+ </div>
+
+ <div class="box" id="android">
+  <h2>On Android (Chrome)</h2>
+  <ol class="steps"><li>Open this page in <b>Chrome</b>.</li><li>Tap the menu <b>⋮</b> at the top right.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol>
+ </div>
+ <div class="box" id="iphone">
+  <h2>On iPhone (Safari)</h2>
+  <ol class="steps"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow).</li><li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+ </div>
+
+ <div class="box">
+  <h2>Why use the app</h2>
+  <ul class="perks">
+   <li><span class="ic">1</span><span><b>One tap to open</b>Straight from your home screen, full screen, no typing the address.</span></li>
+   <li><span class="ic">2</span><span><b>Alerts for your orders</b>Payment received, parts on the way, a new job for riders, a new order for shops.</span></li>
+   <li><span class="ic">3</span><span><b>Light on data</b>It’s the same fast site, so it updates itself and needs no downloads.</span></li>
+  </ul>
+ </div>
+</main>
+<script src="/static/site.js?v=11"></script>
+<script>
+(function () {
+ 'use strict';
+ var $ = function (id) { return document.getElementById(id); };
+ function render() {
+  var I = window.SAZInstall || {};
+  if (I.standalone && I.standalone()) { $('installed').hidden = false; $('one-tap').hidden = true; $('android').hidden = true; $('iphone').hidden = true; return; }
+  var ios = I.ios && I.ios();
+  $('one-tap').hidden = !(I.canPrompt && I.canPrompt());
+  // show the steps for this phone first
+  if (ios) $('iphone').parentNode.insertBefore($('iphone'), $('android'));
+ }
+ document.addEventListener('saz-can-install', render);
+ $('install').addEventListener('click', function () {
+  var b = this; b.disabled = true;
+  window.SAZInstall.prompt().then(function (ok) {
+   b.disabled = false;
+   $('msg').textContent = ok ? 'Installed. Look for SalonAutoZone on your home screen.' : 'Not installed. You can try again any time.';
+   if (ok) $('one-tap').hidden = true;
+  });
+ });
+ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
+})();
+</script>
+</body>
+</html>

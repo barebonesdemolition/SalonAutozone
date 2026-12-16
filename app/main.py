@@ -349,7 +349,7 @@ async def sitemap_xml(request: Request, db: AsyncSession = Depends(get_db)):
     from xml.sax.saxutils import escape
     from fastapi.responses import Response
     base = _public_base(request)
-    urls = [(f"{base}/", None), (f"{base}/vin-tool", None), (f"{base}/businesses", None),
+    urls = [(f"{base}/", None), (f"{base}/vin-tool", None), (f"{base}/app", None), (f"{base}/businesses", None),
             (f"{base}/plans", None), (f"{base}/become-a-seller", None)]
     parts = (await db.execute(
         _orm_select(models.PartListing.id, models.PartListing.created_at)
@@ -751,6 +751,16 @@ async def business_page_editor():
 @app.get("/receipt")
 async def receipt_page():
     return FileResponse("app/templates/receipt.html")
+
+
+@app.get("/app")
+async def app_install_page():
+    return FileResponse("app/templates/app_install.html")
+
+
+@app.get("/offline")
+async def offline_page():
+    return FileResponse("app/templates/offline.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/alerts")
