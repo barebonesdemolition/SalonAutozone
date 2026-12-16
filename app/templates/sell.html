@@ -23,10 +23,14 @@
 .seg button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(14, 42, 43, .15); }
 fieldset { border: 0; margin: 0; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); margin-top: 14px; }
 legend { float: left; width: 100%; padding: 0; font-size: 20px; font-weight: 800; color: var(--ink); font-variation-settings: "wdth" 82; margin-bottom: 2px; }
-legend + * { clear: both; }
+legend ~ * { clear: both; }  /* not just the next one: it may be hidden */
 .grid2 { display: grid; gap: 0 12px; grid-template-columns: 1fr; }
 @media (min-width: 560px) { .grid2 { grid-template-columns: 1fr 1fr; } }
-.vin-row { display: flex; gap: 8px; }
+.vin-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.vin-row .input { flex: 1 1 100%; }
+.vin-row .btn { flex: 1 1 0; }
+@media (min-width: 560px) { .vin-row .input { flex: 1 1 auto; width: auto; } .vin-row .btn { flex: none; } }
+.vin-row .scan-btn svg { width: 20px; height: 20px; }
 .vin-row .input { text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
 .photo-drop { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding: 14px; border: 2px dashed var(--line); border-radius: var(--r-md); cursor: pointer; background: var(--paper); }
 .photo-drop:hover { border-color: var(--teal); }
@@ -59,10 +63,11 @@ legend + * { clear: both; }
    <!-- CAR ONLY -->
    <fieldset data-for="car">
     <legend>Start with the VIN</legend>
-    <p class="hint" style="margin-top:0">Optional. We'll fill in the make, model and year for you, and buyers trust listings with a VIN.</p>
+    <p class="hint" style="margin-top:0">Optional. Tap <b>Scan</b> and point your camera at the VIN on the windscreen or door sticker. We'll fill in the make, model and year, and buyers trust listings with a VIN.</p>
     <div class="vin-row" style="margin-top:8px">
      <label class="sr-only" for="vin">VIN</label>
      <input class="input" id="vin" name="vin" maxlength="17" placeholder="17-character VIN" autocomplete="off">
+     <button type="button" class="btn btn-ghost scan-btn" id="vin-cam" title="Scan the VIN with your camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg><span>Scan</span></button>
      <button type="button" class="btn btn-ghost" id="decode-btn">Fill in</button>
     </div>
    </fieldset>
@@ -127,6 +132,7 @@ legend + * { clear: both; }
  </div>
 </main>
 <script src="/static/site.js?v=11"></script>
+<script src="/static/vinscan.js?v=1" defer></script>
 <script>
 (function () {
  'use strict';
@@ -178,6 +184,22 @@ legend + * { clear: both; }
  }
  document.querySelectorAll('.seg button').forEach(function (b) { b.addEventListener('click', function () { setType(b.dataset.type); }); });
  setType(type);
+
+ // ---- Scan the VIN with the camera ----
+ function useScan(r) {
+  if (!r.value || r.kind !== 'vin') { setStatus('We couldn\'t find a 17-character VIN. Get closer, avoid glare, or type it in.', 'err'); return; }
+  $('vin').value = r.value;
+  $('decode-btn').click();
+ }
+ function scanPhoto(file) {
+  setStatus('Reading the photo…');
+  window.SAZVinScan.scan(file, function (msg) { setStatus(msg); }).then(useScan)
+   .catch(function (err) { setStatus((err && err.message) || 'We couldn\'t read that photo.', 'err'); });
+ }
+ $('vin-cam').addEventListener('click', function () {
+  if (!window.SAZVinScan) { setStatus('The scanner is still loading. Try again in a moment.', 'err'); return; }
+  window.SAZVinScan.openCamera(useScan, scanPhoto);
+ });
 
  // ---- VIN autofill ----
  $('decode-btn').addEventListener('click', function () {
