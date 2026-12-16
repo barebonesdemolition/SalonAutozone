@@ -148,7 +148,7 @@
   function ensureFont() {
     if (!document.querySelector('link[href*="/static/chrome.css"]')) {
       var c = document.createElement('link');
-      c.rel = 'stylesheet'; c.href = '/static/chrome.css?v=3';
+      c.rel = 'stylesheet'; c.href = '/static/chrome.css?v=6';
       document.head.appendChild(c);
     }
     if (document.querySelector('link[data-saz-font]')) return;
@@ -194,7 +194,7 @@
       '<div><h4>SalonAutoZone</h4><p>Car parts and cars from sellers across Freetown, Bo, Kenema, Makeni and beyond.</p></div>' +
       '<div><h4>Buy</h4><a href="/?tab=parts">Parts</a><a href="/?tab=cars">Cars</a><a href="/businesses">Verified sellers</a><a href="/vin-tool">VIN check</a></div>' +
       '<div><h4>Sell</h4><a href="/sell">List a part or car</a><a href="/become-a-seller">Register a business</a><a href="/plans">Seller plans</a></div>' +
-      '<div><h4>Account</h4><a href="' + accountHref + '">' + (loggedIn ? 'My account' : 'Sign in') + '</a><a href="/orders">My orders</a><a href="/track">Track an order</a><a href="/garage">My garage</a><a href="/drive">Deliver with us</a></div>' +
+      '<div><h4>Account</h4><a href="' + accountHref + '">' + (loggedIn ? 'My account' : 'Sign in') + '</a><a href="/orders">My orders</a><a href="/track">Track an order</a><a href="/garage">My garage</a><a href="/drive">Deliver with us</a><a href="/app">Get the app</a></div>' +
     '</div></footer>';
   }
 
@@ -264,6 +264,60 @@
   }
   window.SAZAlerts = { refresh: refreshAlerts };
 
+  // ---- Install as an app (Android: Chrome's install prompt; iPhone: Share > Add to Home Screen) ----
+  var installEvent = null;
+  function isStandalone() {
+    try { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch (e) { return false; }
+  }
+  function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function dismissedRecently() { var t = Number(store('saz_app_dismissed') || 0); return t && Date.now() - t < 14 * 864e5; }
+  function hideBanner() { var b = document.getElementById('saz-app-banner'); if (b) b.remove(); }
+  function showBanner(ios) {
+    if (document.getElementById('saz-app-banner') || isStandalone() || dismissedRecently()) return;
+    if (/^\/(admin|app|checkout|pay|offline)/.test(location.pathname)) return;
+    if (window.matchMedia && !window.matchMedia('(max-width: 899px)').matches) return;
+    var b = document.createElement('div');
+    b.id = 'saz-app-banner'; b.className = 'saz-app-banner'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Get the app');
+    b.innerHTML = '<img src="/static/icon-192.png" alt="" width="40" height="40">' +
+      '<div class="t"><b>Get the SalonAutoZone app</b><span>' + (ios ? 'Tap Share, then “Add to Home Screen”.' : 'Quick to open, alerts for your orders.') + '</span></div>' +
+      (ios ? '<a class="go" href="/app">How</a>' : '<button type="button" class="go">Install</button>') +
+      '<button type="button" class="x" aria-label="Not now">×</button>';
+    document.body.appendChild(b);
+    b.querySelector('.x').addEventListener('click', function () { store('saz_app_dismissed', String(Date.now())); hideBanner(); });
+    var go = b.querySelector('button.go');
+    if (go) go.addEventListener('click', function () { promptInstall(); });
+  }
+  function promptInstall() {
+    if (!installEvent) { location.href = '/app'; return Promise.resolve(false); }
+    var ev = installEvent; installEvent = null;
+    ev.prompt();
+    return ev.userChoice.then(function (c) {
+      hideBanner();
+      if (c && c.outcome === 'accepted') { store('saz_app_installed', '1'); return true; }
+      store('saz_app_dismissed', String(Date.now())); return false;
+    }).catch(function () { return false; });
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); installEvent = e;
+    document.dispatchEvent(new Event('saz-can-install'));
+    // Ask on the second page someone opens, not the first
+    var seen = Number(store('saz_pages') || 0);
+    if (seen >= 1) showBanner(false);
+  });
+  window.addEventListener('appinstalled', function () { store('saz_app_installed', '1'); hideBanner(); });
+  window.SAZInstall = {
+    canPrompt: function () { return !!installEvent; }, prompt: promptInstall,
+    standalone: isStandalone, ios: isIOS
+  };
+  function startInstall() {
+    store('saz_pages', String(Number(store('saz_pages') || 0) + 1));
+    if (isIOS() && !isStandalone() && Number(store('saz_pages')) >= 2 && /safari/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent)) showBanner(true);
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    }
+  }
+
   // ---- Our own visit counting (no outside trackers). A random id stays in this browser. ----
   function visitorId() {
     try {
@@ -295,6 +349,6 @@
     setInterval(function () { if (!document.hidden) refreshAlerts(); }, 60000);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { mount(); startAlerts(); });
-  else { mount(); startAlerts(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { mount(); startAlerts(); startInstall(); });
+  else { mount(); startAlerts(); startInstall(); }
 })();
