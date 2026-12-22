@@ -6,6 +6,7 @@ from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.services import vin_match
 from app import models, schemas
 from app.services import search
 from app.auth import get_current_admin, get_current_user
@@ -15,6 +16,9 @@ router = APIRouter(prefix="/api/vehicles", tags=["Vehicles"])
 
 # Fields a seller must never set directly via body payload
 PROTECTED_FIELDS = {
+    "vin_check",
+    "vin_checked_as",
+    "vin_check_note",
     "seller_id",
     "business_id",
     "is_featured",
@@ -176,6 +180,7 @@ async def create_vehicle(
     data["business_id"] = biz.id if biz else None
 
     new_vehicle = models.VehicleListing(**data)
+    await vin_match.apply(new_vehicle)
     db.add(new_vehicle)
     await db.commit()
     await db.refresh(new_vehicle)
@@ -220,8 +225,12 @@ async def update_vehicle(
                 detail="Only verified business accounts can set vehicle availability to 'In Transit' or 'On Order'.",
             )
 
+    checked = {"vin", "make", "model", "year"}
+    changed = any(k in checked and getattr(existing, k) != v for k, v in update_data.items())
     for key, value in update_data.items():
         setattr(existing, key, value)
+    if changed or (existing.vin and not existing.vin_check):
+        await vin_match.apply(existing)
 
     await db.commit()
     await db.refresh(existing)

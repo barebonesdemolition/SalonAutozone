@@ -13,7 +13,10 @@ instead of a 17-character VIN. Those can't be decoded by any VIN decoder.
 """
 from __future__ import annotations
 
+import os
 import re
+
+from app.services import jdm_chassis
 import time
 from datetime import datetime
 from typing import Optional
@@ -217,7 +220,9 @@ def normalize_vin(raw: str) -> tuple[str, list[str]]:
 
 def looks_like_chassis_number(raw: str) -> bool:
     value = re.sub(r"\s", "", (raw or "").upper())
-    return len(value) != 17 and bool(CHASSIS_RE.match(value))
+    if len(value.replace("-", "")) == 17:
+        return False
+    return bool(CHASSIS_RE.match(value)) or jdm_chassis.split(value) is not None
 
 
 _TRANSLIT = {
@@ -304,6 +309,8 @@ def _clean(value) -> Optional[str]:
 # ---------------------------------------------------------------------------
 async def fetch_nhtsa(vin: str) -> Optional[dict]:
     """Return NHTSA's decoded row for this VIN, or None if NHTSA can't be reached."""
+    if os.getenv("VIN_DECODER_OFFLINE") == "1":  # tests: never call the internet
+        return None
     now = time.time()
     hit = _cache.get(vin)
     if hit and now - hit[0] < CACHE_TTL_SECONDS:
@@ -367,12 +374,52 @@ class VinError(ValueError):
     pass
 
 
+def decode_chassis(raw: str) -> dict:
+    """A Japanese chassis number: the model code gives make, model and engine, not the year."""
+    info = jdm_chassis.decode(raw)
+    if not info:
+        raise VinError("This looks like a Japanese chassis (frame) number, but we couldn't read it. "
+                       "Check it against the car's papers.")
+    if not info["known"]:
+        raise VinError(
+            f"This is a Japanese chassis number with the model code {info['model_code']}. "
+            "We don't know that code yet, so search by make, model and year instead."
+        )
+    y0, y1 = info["year_from"], info["year_to"]
+    model = info["model"]
+    return {
+        "vin": info["chassis"],
+        "valid": True,
+        "source": "chassis",
+        "kind": "chassis",
+        "model_code": info["model_code"],
+        "wmi": None, "region": "Asia", "country_of_origin": "Japan",
+        "make": info["make"], "model": model, "year": None,
+        "year_from": y0, "year_to": y1,
+        "model_year_candidates": list(range(y0, y1 + 1)),
+        "check_digit_valid": None, "plant_code": None, "serial_number": info["serial_number"],
+        "series": info["generation"], "trim": None, "body_class": info["body"].title(),
+        "vehicle_type": None, "doors": None, "fuel_type": None, "engine": info["engine"],
+        "engine_cylinders": None, "engine_displacement_l": None, "engine_model": None, "engine_hp": None,
+        "transmission": None, "drive_type": None, "manufacturer": None,
+        "plant_country": "Japan", "plant_city": None, "gvwr": None,
+        "error_code": None, "error_text": None,
+        "warnings": [
+            f"Japanese chassis numbers don't include the year. The {model}"
+            + (f" ({info['generation']})" if info["generation"] else "")
+            + f" with model code {info['model_code']} was built about {y0}–{y1}. "
+            "Check the car's papers for the exact year."
+        ],
+        "ai_insights": None,
+        "parts_catalogs": parts_catalog_links(info["make"]),
+        "placeholder": silhouette_for(info["body"]),
+        "title": " ".join(p for p in (info["make"], model, f"({info['generation']})" if info["generation"] else None) if p),
+    }
+
+
 async def decode(raw_vin: str, use_online: bool = True) -> dict:
     if looks_like_chassis_number(raw_vin):
-        raise VinError(
-            "This looks like a Japanese chassis (frame) number, not a 17-character VIN. "
-            "Please search by make, model and year instead."
-        )
+        return decode_chassis(raw_vin)
     vin, notes = normalize_vin(raw_vin)
     if len(vin) != 17:
         raise VinError(f"A VIN has exactly 17 characters. You entered {len(vin)}.")

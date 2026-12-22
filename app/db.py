@@ -111,7 +111,7 @@ async def ensure_vehicle_listing_columns():
         existing = await connection.run_sync(get_columns)
         if existing is None:
             return
-        for column in ("fuel_type", "transmission"):
+        for column in ("fuel_type", "transmission", "vin_check", "vin_checked_as", "vin_check_note"):
             if column not in existing:
                 await connection.execute(text(f"ALTER TABLE vehicle_listings ADD COLUMN {column} VARCHAR"))
 

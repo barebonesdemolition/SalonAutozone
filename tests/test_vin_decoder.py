@@ -116,7 +116,7 @@ def test_bad_check_digit_warns_for_us_vin(offline):
 
 @pytest.mark.parametrize("raw,message", [
     ("1HGCM8263", "exactly 17"),
-    ("NZE121-1234567", "chassis"),
+    ("QQZ999-1234567", "chassis"),  # unknown model code
     ("1HGCM82633A00435*", "letters and numbers"),
 ])
 def test_invalid_input(raw, message, offline):
@@ -134,7 +134,7 @@ def test_api_endpoints(offline):
     legacy = client.post("/api/vin/decode", json={"vin": "JTDBR32E1A0000000"}).json()
     assert legacy["model_year"] == 2010
     assert legacy["common_parts_to_check"]
-    bad = client.get("/api/nhtsa/decode-vin/NZE121-1234567")
+    bad = client.get("/api/nhtsa/decode-vin/QQZ999-1234567")
     assert bad.status_code == 400 and "chassis" in bad.json()["detail"]
 
 

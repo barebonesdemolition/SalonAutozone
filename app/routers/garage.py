@@ -32,12 +32,8 @@ class GarageCar(BaseModel):
     @field_validator("vin")
     @classmethod
     def validate_vin(cls, value):
-        if value is None or not value.strip():
-            return None
-        vin = value.strip().upper()
-        if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
-            raise ValueError("VIN must be 17 valid characters; I, O, and Q are not allowed.")
-        return vin
+        from app.services.jdm_chassis import clean_vin_or_chassis
+        return clean_vin_or_chassis(value)
 
 
 class GarageCarResponse(BaseModel):

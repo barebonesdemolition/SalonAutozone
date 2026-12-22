@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" data-saz-font media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap"></noscript>
-<link rel="stylesheet" href="/static/ui.css?v=8">
+<link rel="stylesheet" href="/static/ui.css?v=9">
 <link rel="stylesheet" href="/static/chrome.css?v=6">
 <style>
 .hero { background: var(--ink); color: #b9cbc9; padding: 30px 0 34px; }
@@ -117,7 +117,7 @@
  'use strict';
  var $ = function (id) { return document.getElementById(id); };
  var input = $('vin-input'), out = $('out'), btn = $('lookup-btn');
- var CHASSIS = /^[A-Z]{2,6}\d{0,3}[A-Z]?-?\d{5,7}$/;
+ var CHASSIS = /^([A-Z]{2,3}-)?[A-Z]{1,5}\d{1,3}[A-Z]?-?\d{5,7}$/;
  var AMAYAMA = 'https://www.amayama.com/en/genuine-catalogs';
  var MEGAZIP = 'https://www.megazip.net/zapchasti-dlya-avtomobilej';
  var COMMON = {
@@ -163,8 +163,8 @@
    '<p class="fine muted">These free catalogues are run by other companies and open in a new tab. Paste the number into their search box, note the part number, then search for it here.</p></section>';
  }
 
- function showChassis(raw) {
-  out.innerHTML =
+ function showChassis(raw, why) {
+  out.innerHTML = (why ? '<div class="notice notice-warn">' + esc(why) + '</div>' : '') +
    '<section class="panel car-head"><img src="/static/silhouettes/generic.svg" alt=""><div><h2>Japanese chassis number</h2>' +
    '<div class="vin">' + esc(raw) + '</div><span class="source basic">Can\'t be decoded like a VIN</span></div></section>' +
    oemPanel(raw, [{ name: 'Amayama', url: AMAYAMA, accepts: 'chassis number' }, { name: 'Megazip', url: MEGAZIP, accepts: 'chassis number' }],
@@ -174,8 +174,12 @@
 
  function render(r) {
   var make = r.make ? titleCase(r.make) : '';
-  var title = [r.year, make, r.model].filter(Boolean).join(' ') || 'Unknown vehicle';
-  var specs = [
+  var chassis = r.kind === 'chassis';
+  var title = chassis ? r.title : ([r.year, make, r.model].filter(Boolean).join(' ') || 'Unknown vehicle');
+  var specs = chassis ? [
+   ['Make', make], ['Model', r.model], ['Generation', r.series], ['Engine', r.engine],
+   ['Built', 'about ' + r.year_from + '–' + r.year_to], ['Body', r.body_class], ['Model code', r.model_code], ['Built in', 'Japan']
+  ].filter(function (s) { return s[1]; }) : [
    ['Make', make], ['Model', r.model], ['Year', r.year], ['Trim', [r.series, r.trim].filter(Boolean).join(' ')],
    ['Body', r.body_class], ['Engine', r.engine], ['Fuel', r.fuel_type], ['Gearbox', r.transmission],
    ['Drive', r.drive_type], ['Built in', r.plant_country ? titleCase(r.plant_country) : r.country_of_origin], ['Manufacturer', r.manufacturer ? titleCase(r.manufacturer) : ''], ['Doors', r.doors]
@@ -183,13 +187,19 @@
   var nhtsa = r.source === 'NHTSA';
   var h = '<section class="panel car-head"><img src="' + esc(r.placeholder || '/static/silhouettes/generic.svg') + '" alt=""><div>' +
    '<h2>' + esc(title) + '</h2><div class="vin">' + esc(r.vin) + '</div>' +
-   '<span class="source' + (nhtsa ? '' : ' basic') + '">' + (nhtsa ? 'Full details' : 'Basic details from the VIN') + '</span></div></section>';
+   '<span class="source' + (nhtsa || chassis ? '' : ' basic') + '">' + (chassis ? 'Decoded from the chassis number' : nhtsa ? 'Full details' : 'Basic details from the VIN') + '</span></div></section>';
   if (r.warnings && r.warnings.length) h += '<div class="notice notice-warn">' + r.warnings.map(esc).join('<br>') + '</div>';
   if (specs.length) h += '<dl class="specs">' + specs.map(function (s) { return '<div class="spec"><dt>' + esc(s[0]) + '</dt><dd>' + esc(s[1]) + '</dd></div>'; }).join('') + '</dl>';
+  if (chassis) {
+   var opts = ''; for (var y = r.year_to; y >= r.year_from; y--) opts += '<option>' + y + '</option>';
+   h += '<label class="panel" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Which year is your car?</b>' +
+    '<select class="select" id="ch-year" style="max-width:160px"><option value="">Choose…</option>' + opts + '</select>' +
+    '<span class="hint" style="margin:0">It\'s on the registration papers.</span></label>';
+  }
 
   var q = new URLSearchParams();
   if (make) q.set('make', make);
-  if (r.model) q.set('model', r.model);
+  if (r.model) q.set('model', chassis ? r.model.split(' / ')[0] : r.model);
   if (r.year) q.set('year', r.year);
   h += '<div class="actions"><a class="btn btn-primary btn-lg" href="/?' + q.toString() + '">Shop parts for this car</a>' +
    '<button type="button" class="btn btn-ghost btn-lg" id="save-garage">Save to my garage</button></div>';
@@ -203,7 +213,15 @@
    return '<a href="/?' + u.toString() + '">' + esc(p) + '</a>';
   }).join('') + '</section>';
   out.innerHTML = h;
-  $('save-garage').addEventListener('click', function () { saveGarage(r, make); });
+  $('save-garage').addEventListener('click', function () {
+   if (chassis && !r.year) { toast('Choose the year first', 'error'); $('ch-year').focus(); return; }
+   saveGarage(r, make);
+  });
+  if (chassis) $('ch-year').addEventListener('change', function () {
+   r.year = this.value || null;
+   var q2 = new URLSearchParams(); q2.set('make', make); q2.set('model', r.model.split(' / ')[0]); if (r.year) q2.set('year', r.year);
+   out.querySelector('.actions a.btn-primary').href = '/?' + q2.toString();
+  });
  }
 
  function saveGarage(r, make) {
@@ -211,7 +229,7 @@
   if (!make || !r.model || !r.year) { toast('We need the make, model and year to save this car', 'error'); return; }
   var b = $('save-garage'); b.disabled = true;
   fetch('/api/garage/', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() },
-   body: JSON.stringify({ make: make, model: r.model, year: Number(r.year), vin: r.vin }) })
+   body: JSON.stringify({ make: make, model: String(r.model).split(' / ')[0], year: Number(r.year), vin: r.vin }) })
    .then(function (res) { if (!res.ok) throw new Error(); b.textContent = 'Saved to my garage'; toast('Saved to your garage', 'success'); })
    .catch(function () { b.disabled = false; toast('Could not save. Try again.', 'error'); });
  }
@@ -219,9 +237,9 @@
  function lookup() {
   var raw = clean(input.value);
   if (!raw) { input.focus(); return; }
-  if (CHASSIS.test(raw) && raw.replace(/-/g, '').length !== 17) { showChassis(raw); return; }
-  var vin = raw.replace(/-/g, '');
-  if (vin.length !== 17) {
+  var isChassis = CHASSIS.test(raw) && raw.replace(/-/g, '').length !== 17;
+  var vin = isChassis ? raw : raw.replace(/-/g, '');
+  if (!isChassis && vin.length !== 17) {
    out.innerHTML = '<div class="notice notice-bad">A VIN has exactly 17 characters. You entered ' + vin.length + '. Check the windscreen or door sticker.</div>';
    return;
   }
@@ -233,6 +251,7 @@
    .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.detail || 'We couldn\'t check this VIN.'); return d; }); })
    .then(render)
    .catch(function (e) {
+    if (isChassis && e.name !== 'AbortError') { showChassis(raw, e.message); return; }
     out.innerHTML = '<div class="notice notice-bad">' + esc(e.name === 'AbortError' ? 'This took too long. Check your connection and try again.' : e.message) + '</div>';
    })
    .finally(function () { clearTimeout(t); btn.disabled = false; });

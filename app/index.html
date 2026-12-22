@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" data-saz-font media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap"></noscript>
-<link rel="stylesheet" href="/static/ui.css?v=8">
+<link rel="stylesheet" href="/static/ui.css?v=9">
 <link rel="stylesheet" href="/static/chrome.css?v=6">
 <style>
 /* ---------- Hero: "which car are you fixing?" ---------- */
@@ -367,7 +367,7 @@
   var km = v.mileage_km ? fmt(Math.round(v.mileage_km)) + ' km' : '';
   return card({
    href: '/vehicle/' + encodeURIComponent(v.id), id: v.id, type: 'vehicle', title: v.title, seller: v.seller_id,
-   flags: (v.is_featured ? '<span class="flag gold">Featured</span>' : '') + (v.business_verified ? '<span class="flag fit">Verified dealer</span>' : ''),
+   flags: (v.is_featured ? '<span class="flag gold">Featured</span>' : '') + (v.business_verified ? '<span class="flag fit">Verified dealer</span>' : '') + (v.vin_check === 'match' ? '<span class="flag vin" title="The VIN matches this car">✓ VIN checked</span>' : ''),
    img: media(v.image_url, 'i-car'),
    body: price(v.price_sll) + '<div class="ttl">' + esc(v.title) + '</div><div class="meta">' + [v.year, v.transmission, km].filter(Boolean).map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + (v.location ? '<span class="loc">' + esc(v.location) + '</span>' : '') + '</div>'
   });

@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" data-saz-font media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap"></noscript>
-<link rel="stylesheet" href="/static/ui.css?v=8">
+<link rel="stylesheet" href="/static/ui.css?v=9">
 <link rel="stylesheet" href="/static/chrome.css?v=6">
 <style>
 .check-row { display: flex; gap: 8px; margin-top: 10px; }
@@ -24,6 +24,8 @@
 .seller .av { width: 44px; height: 44px; border-radius: 50%; background: var(--teal-50); color: var(--teal); font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .tips { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .tips li + li { margin-top: 4px; }
+.vin-badge { justify-self: start; align-self: flex-start; width: fit-content; display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 2px; padding: 4px 10px; border-radius: 99px; background: var(--teal-50, #e3f1ef); color: var(--teal, #0e6b66); font-size: 13.5px; font-weight: 800; text-decoration: none; }
+.vin-badge:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -79,6 +81,7 @@
      '<div id="gal" class="gal-wrap"></div>' +
     '<aside class="buybox">' +
      '<h1>' + esc(title) + '</h1>' +
+     (v.vin_check === 'match' ? '<a class="vin-badge" href="#check" title="The VIN matches the make, model and year in this listing">✓ VIN checked</a>' : '') +
      '<div><div class="big-price"><small>Le</small>' + fmt(v.price_sll) + '</div>' + (v.price_usd ? '<div class="sub-price">About $' + fmt(v.price_usd) + '</div>' : '') + '</div>' +
      '<dl class="facts">' + facts.map(function (f) { return '<div><dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd></div>'; }).join('') + '</dl>' +
      '<div class="cta-row">' +
@@ -133,19 +136,27 @@
    fetch('/api/vin/decode/' + encodeURIComponent(vin)).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (x) {
     if (!x.ok) { body.innerHTML = '<p class="fit-no">' + esc(x.d.detail || 'We couldn\'t check this VIN.') + '</p>'; return; }
     var d = x.d, decoded = [d.year, d.make, d.model].filter(Boolean).join(' ');
+    if (d.kind === 'chassis') decoded = d.title + ', built about ' + d.year_from + '–' + d.year_to;
     var makeMatch = !d.make || !v.make || String(d.make).toLowerCase().indexOf(String(v.make).toLowerCase().split('-')[0]) > -1 || String(v.make).toLowerCase().indexOf(String(d.make).toLowerCase()) > -1;
     var yearMatch = !d.year || !v.year || Math.abs(Number(d.year) - Number(v.year)) <= 1;
-    var h = '<p>VIN <b>' + esc(d.vin) + '</b> belongs to a <b>' + esc(decoded || 'vehicle we can\'t identify') + '</b>.</p>';
+    // The listing's own VIN was checked on the server (make, model and year): trust that.
+    if (vin === v.vin && v.vin_check === 'match') { makeMatch = yearMatch = true; }
+    if (vin === v.vin && v.vin_check === 'mismatch') { makeMatch = false; }
+    var h = '<p>' + (d.kind === 'chassis' ? 'Chassis number' : 'VIN') + ' <b>' + esc(d.vin) + '</b> belongs to a <b>' + esc(decoded || 'vehicle we can\'t identify') + '</b>.</p>';
     h += (makeMatch && yearMatch)
      ? '<p class="fit-yes" style="margin-top:6px">Matches this listing.</p>'
      : '<p class="fit-no" style="margin-top:6px">This doesn\'t match the listing (' + esc([v.year, v.make, v.model].join(' ')) + '). Ask the seller to explain before you go further.</p>';
     h += '<p class="hint"><a href="/vin-tool?vin=' + encodeURIComponent(d.vin) + '">See the full VIN report</a></p>';
+    var mineNow = false; try { mineNow = String((JSON.parse(localStorage.getItem('userInfo') || '{}') || {}).id) === String(v.seller_id); } catch (e) {}
+    if (mineNow && vin === v.vin && v.vin_check === 'mismatch' && v.vin_check_note) {
+     h += '<div class="notice notice-warn" style="margin-top:10px"><b>Only you can see this.</b> ' + esc(v.vin_check_note) + ' Fix the listing or the VIN to get the “VIN checked” badge.</div>';
+    }
     body.innerHTML = h;
     var mk = d.make || v.make, md = d.model || v.model, yr = d.year || v.year;
     if (mk && md && yr) showRecalls(mk, md, yr);
    }).catch(function () { body.innerHTML = '<p class="hint">We couldn\'t reach the VIN checker. Try again later.</p>'; });
   }
-  if (v.vin && v.vin.length === 17) runCheck(v.vin);
+  if (v.vin) runCheck(v.vin);
   else {
    body.innerHTML = '<p class="muted" style="color:var(--muted)">The seller hasn\'t added the VIN. Ask them for it (it\'s on the windscreen and the papers), then check it here.</p>' +
     '<form class="check-row" id="vin-form"><label class="sr-only" for="vin-in">VIN</label><input class="input" id="vin-in" maxlength="17" placeholder="17-character VIN" autocomplete="off"><button class="btn btn-primary" type="submit">Check</button></form>';

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from typing import Optional
 from datetime import datetime
 
@@ -26,6 +26,13 @@ class VehicleCreate(BaseModel):
     supplier_url: Optional[str] = None          # Staff/Internal supplier reference
 
 
+    @field_validator("vin")
+    @classmethod
+    def _vin(cls, value):
+        """A 17-character VIN, or a Japanese chassis number saved as CODE-SERIAL."""
+        from app.services.jdm_chassis import clean_vin_or_chassis
+        return clean_vin_or_chassis(value)
+
 class VehicleResponse(BaseModel):
     id: int
     seller_id: int
@@ -50,6 +57,9 @@ class VehicleResponse(BaseModel):
     availability: Optional[str] = "in_stock"
     country_of_origin: Optional[str] = None
     vin: Optional[str] = None
+    vin_check: Optional[str] = None        # "match" earns the VIN checked badge
+    vin_checked_as: Optional[str] = None
+    vin_check_note: Optional[str] = None
     duty_paid: Optional[bool] = False
     arrival_date: Optional[datetime] = None
     supplier_url: Optional[str] = None

@@ -150,6 +150,17 @@ async def _setup_database():
     await ensure_analytics_tables()
     await ensure_photo_tables()
     await ensure_review_tables()
+    # Give older car listings the VIN check, in the background so start-up stays quick.
+    import asyncio
+    from app.services.vin_match import backfill
+    async def _vin_backfill():
+        try:
+            await backfill()
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("VIN check backfill skipped: %s", exc)
+    import sys as _sys
+    if "pytest" not in _sys.modules:
+        asyncio.get_running_loop().create_task(_vin_backfill())
 
 
 DB_STATE = {"ready": False, "error": None}
