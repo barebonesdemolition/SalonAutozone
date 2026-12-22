@@ -97,6 +97,7 @@ textarea.input, textarea.inp { min-height: 96px; resize: vertical; }
 .flag.gold { background: var(--gold); }
 .flag.fit { background: var(--ok); color: #fff; }
 .flag.import { background: var(--ink); color: #fff; }
+.flag.vin { background: var(--teal); color: #fff; }
 .lcard .save-btn { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .92); display: flex; align-items: center; justify-content: center; color: var(--ink); }
 .lcard .save-btn svg { width: 20px; height: 20px; fill: none; }
 .lcard .save-btn.saved { color: var(--bad); }

@@ -138,6 +138,10 @@ class VehicleListing(Base):
     availability = Column(String, default="in_stock", nullable=False) # "in_stock", "in_transit", "on_order"
     country_of_origin = Column(String, nullable=True)
     vin = Column(String(17), nullable=True, index=True)
+    # Does the VIN match the make/model/year? "match", "mismatch", "unchecked" (see services/vin_match.py)
+    vin_check = Column(String, nullable=True)
+    vin_checked_as = Column(String, nullable=True)   # what the VIN says the car is
+    vin_check_note = Column(String, nullable=True)   # why it didn't match (shown to the seller)
     duty_paid = Column(Boolean, default=False, nullable=False)
     arrival_date = Column(DateTime, nullable=True)
     supplier_url = Column(String, nullable=True)
