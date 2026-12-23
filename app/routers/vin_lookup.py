@@ -55,6 +55,17 @@ async def decode_vin_get(vin: str):
     return await _decode_or_400(vin)
 
 
+@router.get("/photo/{vin}")
+async def vin_photo(vin: str):
+    """A real photo for this VIN: the car itself from a dealer listing, or an example of the model."""
+    from app.services.vehicle_photos import photo_for
+    try:
+        decoded = await vin_decoder.decode(vin)
+    except vin_decoder.VinError:
+        return {"photo": None}
+    return {"photo": await photo_for(decoded)}
+
+
 @router.get("/recalls")
 async def vehicle_recalls(
     make: str = Query(..., min_length=1, max_length=40),

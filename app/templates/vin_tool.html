@@ -47,6 +47,13 @@
 .out { margin-top: 24px; display: grid; gap: 16px; }
 .car-head { display: flex; gap: 16px; align-items: center; padding: 18px; }
 .car-head img { width: 104px; height: auto; flex-shrink: 0; opacity: .85; }
+.car-head.has-photo { flex-direction: column; align-items: stretch; }
+.car-photo { margin: -18px -18px 4px; position: relative; background: var(--teal-50); border-radius: var(--r-md) var(--r-md) 0 0; overflow: hidden; }
+.car-photo img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: cover; opacity: 1; aspect-ratio: 16 / 9; }
+.car-photo figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 12px 8px; font-size: 12.5px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+.car-photo figcaption a { color: #fff; }
+.car-photo .thumbs { display: flex; gap: 6px; padding: 6px; overflow-x: auto; background: #0e2a2b; }
+.car-photo .thumbs img { width: 76px; height: 54px; aspect-ratio: auto; border-radius: 6px; cursor: pointer; flex: none; }
 .car-head h2 { font-size: clamp(24px, 4.6vw, 34px); }
 .car-head .vin { margin-top: 6px; font-weight: 700; letter-spacing: .1em; color: var(--muted); font-size: 14px; word-break: break-all; }
 .source { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 6px; background: var(--teal-50); color: var(--teal-600); }
@@ -172,6 +179,26 @@
    '<div class="actions"><a class="btn btn-primary btn-lg" href="/?tab=parts">Search parts by make and model</a><a class="btn btn-ghost btn-lg" href="/?action=import">Order a part from abroad</a></div>';
  }
 
+ // A real photo: this exact car (dealer listing) or an example of the model (Wikipedia).
+ function loadPhoto(r) {
+  var head = out.querySelector('.car-head');
+  fetch('/api/vin/photo/' + encodeURIComponent(r.vin)).then(function (x) { return x.ok ? x.json() : null; }).then(function (d) {
+   var p = d && d.photo;
+   if (!p || !p.url || !head || !head.isConnected) return;
+   var fig = document.createElement('figure');
+   fig.className = 'car-photo';
+   var thumbs = (p.more || []).length ? '<div class="thumbs">' + [p.url].concat(p.more).map(function (u) { return '<img src="' + esc(u) + '" alt="" loading="lazy">'; }).join('') + '</div>' : '';
+   fig.innerHTML = '<img class="main" src="' + esc(p.url) + '" alt="' + esc(p.caption) + '">' +
+    '<figcaption>' + esc(p.caption) + (p.kind === 'model' ? ' (not this exact car)' : '') + ' · <a href="' + esc(p.credit_url) + '" target="_blank" rel="noopener">' + esc(p.credit) + '</a></figcaption>' + thumbs;
+   var main = fig.querySelector('img.main');
+   main.addEventListener('error', function () { fig.remove(); head.classList.remove('has-photo'); var s = head.querySelector(':scope > img'); if (s) s.hidden = false; });
+   fig.querySelectorAll('.thumbs img').forEach(function (t) { t.addEventListener('click', function () { main.src = t.src; }); });
+   var sil = head.querySelector(':scope > img'); if (sil) sil.hidden = true;
+   head.classList.add('has-photo');
+   head.insertBefore(fig, head.firstChild);
+  }).catch(function () {});
+ }
+
  function render(r) {
   var make = r.make ? titleCase(r.make) : '';
   var chassis = r.kind === 'chassis';
@@ -213,6 +240,7 @@
    return '<a href="/?' + u.toString() + '">' + esc(p) + '</a>';
   }).join('') + '</section>';
   out.innerHTML = h;
+  if (r.make && r.model) loadPhoto(r);
   $('save-garage').addEventListener('click', function () {
    if (chassis && !r.year) { toast('Choose the year first', 'error'); $('ch-year').focus(); return; }
    saveGarage(r, make);
