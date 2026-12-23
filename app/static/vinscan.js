@@ -220,7 +220,43 @@
       .then(function (r) { return (r && r.data && r.data.text) || ''; });
   }
 
+  // ---- AI reader on the server (Gemini): far better than on-phone OCR on real plates ----
+  var aiState = null; // null = unknown, true/false once asked
+  function aiAvailable() {
+    if (aiState !== null) return Promise.resolve(aiState);
+    return fetch('/api/identify/vin/status').then(function (r) { return r.ok ? r.json() : { available: false }; })
+      .then(function (d) { aiState = !!d.available; return aiState; }).catch(function () { return false; });
+  }
+  // Shrink to at most 1600 px and JPEG, so it uploads quickly on mobile data.
+  function toJpeg(img) {
+    var w = img.width || img.videoWidth, h = img.height || img.videoHeight, k = Math.min(1, 1600 / Math.max(w, h));
+    var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(function (ok) { c.toBlob(function (b) { ok(b); }, 'image/jpeg', 0.85); });
+  }
+  function aiRead(img, onProgress) {
+    return aiAvailable().then(function (on) {
+      if (!on) return null;
+      onProgress && onProgress('Reading the VIN…');
+      return toJpeg(img).then(function (blob) {
+        if (!blob) return null;
+        var fd = new FormData(); fd.append('file', blob, 'vin.jpg');
+        var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var t = setTimeout(function () { if (ctl) ctl.abort(); }, 25000);
+        return fetch('/api/identify/vin', { method: 'POST', body: fd, signal: ctl ? ctl.signal : undefined })
+          .then(function (r) { clearTimeout(t); return r.ok ? r.json() : null; })
+          .then(function (d) {
+            var r = d && d.result;
+            if (!r || !r.value) return null;
+            r.via = 'ai'; r.fixed = false; r.text = d.unclear || '';
+            return r;
+          }).catch(function () { clearTimeout(t); return null; });
+      });
+    });
+  }
+
   // input: a photo File/Blob, or a canvas. opts.crop reads just that strip; opts.quick does one fast try.
+  // Full reads ask the AI reader first (if switched on), then fall back to reading on the phone.
   function scan(input, onProgress, opts) {
     onProgress = onProgress || function () {};
     opts = opts || {};
@@ -233,6 +269,10 @@
       if (opts.quick) return null;
       onProgress('Looking for a barcode…');
       return readBarcode(img);
+    }).then(function (hit) {
+      if (hit) return hit;
+      if (opts.quick || opts.noAi) return null;
+      return aiRead(img, onProgress);
     }).then(function (hit) {
       if (hit) return hit;
       var all = '';
@@ -268,6 +308,7 @@
     '.vs-bottom{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:18px}' +
     '.vs-shot{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#e8b23a;cursor:pointer}' +
     '.vs-shot:disabled{opacity:.5}' +
+    '.vs-shot.pulse{animation:vs-p 1.2s ease-in-out infinite}@keyframes vs-p{50%{box-shadow:0 0 0 12px rgba(232,178,58,.35)}}' +
     '.vs-side{min-width:96px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:12px;padding:10px 12px;font:600 14px inherit;cursor:pointer;text-align:center}' +
     '.vs-right{display:flex;flex-direction:column;gap:8px;min-width:96px}' +
     '.vs-use{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom));max-width:92%;background:#fff;color:#14262a;border:0;border-radius:14px;padding:12px 16px;font:700 15px inherit;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer}' +
@@ -390,15 +431,18 @@
         var strip = f ? cropOf(src, f) : src;
         var progress = function (msg) { read.textContent = msg; };
         // The strip under the box first, then the whole photo (barcode, sticker, wider layouts).
-        return scan(strip, progress, { crop: { x: 0, y: 0, w: strip.width, h: strip.height } }).then(function (r) {
+        return aiRead(src, progress).then(function (r) {
+          if (r) return r;
+          return scan(strip, progress, { crop: { x: 0, y: 0, w: strip.width, h: strip.height }, noAi: true });
+        }).then(function (r) {
           if (r.value) return r;
-          return scan(src, progress);
+          return scan(src, progress, { noAi: true });
         }).finally(function () { if (photo && photo.close) photo.close(); });
       }).then(function (r) {
         busy = false;
         if (closed) return null;
         // Sure reads go straight through; anything else is offered so the person can check it.
-        if (r && r.value && (r.checked || r.via === 'barcode' || r.kind === 'chassis')) { done(r); return r; }
+        if (r && r.value && (r.checked || r.via === 'barcode' || r.via === 'ai' || r.kind === 'chassis')) { done(r); return r; }
         if (r && r.value) {
           if (r.kind === 'vin' && r.value.length === 17) reads.push(r.value);
           offer(r);
@@ -441,8 +485,10 @@
     }
     var manual = false;
     function schedule(ms) { clearTimeout(timer); if (!closed) timer = setTimeout(loop, ms); }
+    var started = Date.now();
     function loop() {
       if (closed || manual) return;
+      if (Date.now() - started > 6000 && !offered) { read.textContent = 'Tap the round button to read it.'; shot.classList.add('pulse'); }
       attempt(false).then(function () { if (!manual) schedule(700); });
     }
     shot.addEventListener('click', function () {
@@ -499,7 +545,7 @@
     return { close: close };
   }
 
-  var api = { scan: scan, openCamera: openCamera, extract: extract, checkDigit: checkDigit, _prepare: prepare, _load: loadImage };
+  var api = { scan: scan, aiRead: aiRead, openCamera: openCamera, extract: extract, checkDigit: checkDigit, _prepare: prepare, _load: loadImage };
   root.SAZVinScan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
