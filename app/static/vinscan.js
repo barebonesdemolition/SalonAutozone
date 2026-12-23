@@ -269,6 +269,9 @@
     '.vs-shot{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#e8b23a;cursor:pointer}' +
     '.vs-shot:disabled{opacity:.5}' +
     '.vs-side{min-width:96px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:12px;padding:10px 12px;font:600 14px inherit;cursor:pointer;text-align:center}' +
+    '.vs-right{display:flex;flex-direction:column;gap:8px;min-width:96px}' +
+    '.vs-use{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom));max-width:92%;background:#fff;color:#14262a;border:0;border-radius:14px;padding:12px 16px;font:700 15px inherit;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer}' +
+    '.vs-use b{display:block;letter-spacing:.08em;font-size:18px;margin-top:2px}' +
     '.vs-side input{display:none}.vs-err{position:relative;margin:auto 20px;text-align:center;font-size:16px;line-height:1.5}' +
     '.vs-err .vs-side{display:inline-block;margin-top:14px;background:#e8b23a;color:#14262a;font-weight:800}' +
     '@media (min-width:700px){.vs-box{left:20%;right:20%;padding-bottom:12%}.vs-help,.vs-read{left:20%;right:20%}.vs-read{top:calc(38% + 12vw + 18px)}}';
@@ -281,15 +284,18 @@
     el.className = 'vs-cam'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Scan the VIN');
     el.innerHTML = '<video playsinline muted autoplay></video><div class="vs-box"></div>' +
       '<div class="vs-top"><b>Scan the VIN</b><button type="button" class="vs-x" aria-label="Close">×</button></div>' +
-      '<div class="vs-help">Fit the 17-character VIN inside the box.<br>Windscreen corner or driver’s door sticker.</div>' +
+      '<div class="vs-help">Fit the VIN inside the box, filling it side to side.<br>Door-pillar sticker barcodes read fastest.</div>' +
       '<div class="vs-read" aria-live="polite"></div>' +
+      '<button type="button" class="vs-use" hidden></button>' +
       '<div class="vs-bottom"><label class="vs-side">Use a photo<input type="file" accept="image/*"></label>' +
       '<button type="button" class="vs-shot" aria-label="Read the VIN now"></button>' +
-      '<button type="button" class="vs-side vs-torch" style="visibility:hidden" aria-hidden="true">Light on</button></div>';
+      '<div class="vs-right"><button type="button" class="vs-side vs-zoom" hidden>Zoom 1×</button>' +
+      '<button type="button" class="vs-side vs-torch" style="visibility:hidden" aria-hidden="true">Light on</button></div></div>';
     document.body.appendChild(el);
     var prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
     var video = el.querySelector('video'), box = el.querySelector('.vs-box'), read = el.querySelector('.vs-read'), shot = el.querySelector('.vs-shot');
-    var stream = null, closed = false, busy = false, timer = null, torchOn = false, seen = {};
+    var stream = null, track = null, closed = false, busy = false, timer = null, torchOn = false, seen = {};
+    var reads = [], useBtn = el.querySelector('.vs-use'), offered = null;
 
     function close() {
       if (closed) return; closed = true;
@@ -321,23 +327,115 @@
       c.getContext('2d').drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
       return c;
     }
+    // Camera reads of a real plate are noisy. Vote letter by letter over the last few reads,
+    // and always let the person take the best guess (they can fix a letter afterwards).
+    function consensus() {
+      var recent = reads.slice(-7);
+      if (recent.length < 3) return null;
+      var vin = '';
+      for (var i = 0; i < 17; i++) {
+        var count = {}, best = '', n = 0;
+        recent.forEach(function (v) { var c = v[i]; count[c] = (count[c] || 0) + 1; if (count[c] > n) { n = count[c]; best = c; } });
+        if (n < 2) return null;
+        vin += best;
+      }
+      return vin;
+    }
+    function offer(r) {
+      if (!r || !r.value) return;
+      offered = r;
+      useBtn.innerHTML = 'Use this VIN<b>' + r.value.replace(/[<>&]/g, '') + '</b>';
+      useBtn.hidden = false;
+    }
+    useBtn.addEventListener('click', function () { if (offered) done(offered); });
+    function grabFull() {
+      var vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return null;
+      var c = document.createElement('canvas'); c.width = vw; c.height = vh;
+      c.getContext('2d').drawImage(video, 0, 0);
+      return c;
+    }
+    // The guide box as fractions of the video frame, to crop a full-resolution photo the same way.
+    function boxFraction() {
+      var vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return null;
+      var er = video.getBoundingClientRect(), br = box.getBoundingClientRect();
+      var k = Math.max(er.width / vw, er.height / vh), ox = (er.width - vw * k) / 2, oy = (er.height - vh * k) / 2;
+      var mx = br.width * 0.04, my = br.height * 0.25;
+      var x = Math.max(0, (br.left - er.left - mx - ox) / k / vw), y = Math.max(0, (br.top - er.top - my - oy) / k / vh);
+      var w = Math.min(1 - x, (br.width + 2 * mx) / k / vw), h = Math.min(1 - y, (br.height + 2 * my) / k / vh);
+      return { x: x, y: y, w: w, h: h };
+    }
+    function takePhoto() {
+      // A full-resolution still (often 4x the video's pixels) reads far better than a video frame.
+      if (!track || typeof root.ImageCapture === 'undefined') return Promise.resolve(null);
+      try { return new root.ImageCapture(track).takePhoto().then(function (b) { return loadImage(b); }).catch(function () { return null; }); }
+      catch (e) { return Promise.resolve(null); }
+    }
+    function cropOf(img, f) {
+      var c = document.createElement('canvas');
+      var sx = Math.round(f.x * img.width), sy = Math.round(f.y * img.height);
+      c.width = Math.max(1, Math.round(f.w * img.width)); c.height = Math.max(1, Math.round(f.h * img.height));
+      c.getContext('2d').drawImage(img, sx, sy, c.width, c.height, 0, 0, c.width, c.height);
+      return c;
+    }
+    function fullAttempt() {
+      if (closed) return Promise.resolve(null);
+      busy = true;
+      read.textContent = 'Taking a sharp photo…';
+      var f = boxFraction();
+      return takePhoto().then(function (photo) {
+        var src = photo || grabFull();
+        if (!src) return { value: null };
+        var strip = f ? cropOf(src, f) : src;
+        var progress = function (msg) { read.textContent = msg; };
+        // The strip under the box first, then the whole photo (barcode, sticker, wider layouts).
+        return scan(strip, progress, { crop: { x: 0, y: 0, w: strip.width, h: strip.height } }).then(function (r) {
+          if (r.value) return r;
+          return scan(src, progress);
+        }).finally(function () { if (photo && photo.close) photo.close(); });
+      }).then(function (r) {
+        busy = false;
+        if (closed) return null;
+        // Sure reads go straight through; anything else is offered so the person can check it.
+        if (r && r.value && (r.checked || r.via === 'barcode' || r.kind === 'chassis')) { done(r); return r; }
+        if (r && r.value) {
+          if (r.kind === 'vin' && r.value.length === 17) reads.push(r.value);
+          offer(r);
+          read.textContent = 'Is the VIN below right? Tap it to use it, or hold steady and try again.';
+          return r;
+        }
+        var guess = consensus();
+        if (guess) offer({ value: guess, kind: 'vin', checked: checkOk(guess), via: 'text' });
+        read.textContent = 'Couldn’t read it. Get closer so the VIN fills the box, keep it sharp, avoid glare.';
+        return r;
+      }).catch(function (e) { busy = false; read.textContent = (e && e.message) || 'Something went wrong. Try again.'; return null; });
+    }
+
     function attempt(full) {
+      if (full) return fullAttempt();
       if (closed || busy) return Promise.resolve(null);
       var c = grab(); if (!c) return Promise.resolve(null);
       busy = true;
-      return scan(c, function (msg) { if (full || !read.textContent) read.textContent = msg; },
-        { crop: { x: 0, y: 0, w: c.width, h: c.height }, quick: !full })
+      var frame = grabFull();
+      return (frame ? readBarcode(frame) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return hit;
+        return scan(c, function (msg) { if (!read.textContent) read.textContent = msg; },
+          { crop: { x: 0, y: 0, w: c.width, h: c.height }, quick: true });
+      })
         .then(function (r) {
           busy = false;
           if (closed) return null;
           if (r.value) {
             seen[r.value] = (seen[r.value] || 0) + 1;
-            // Accept straight away when the check digit adds up, or when we read the same thing twice.
-            if (r.checked || r.kind === 'chassis' || seen[r.value] >= 2 || full) { done(r); return r; }
-            read.innerHTML = 'Reading… <b>' + r.value.replace(/[<>&]/g, '') + '</b>';
-          } else if (full) {
-            read.textContent = 'Couldn’t read it. Move closer, keep it sharp, avoid glare.';
-          } else if (!/Reading…/.test(read.innerHTML)) read.textContent = 'Looking for the VIN…';
+            // Accept straight away for a barcode, a check digit that adds up, or the same read twice.
+            if (r.via === 'barcode' || r.checked || r.kind === 'chassis' || seen[r.value] >= 2) { done(r); return r; }
+            if (r.kind === 'vin' && r.value.length === 17) reads.push(r.value);
+            var agreed = consensus();
+            if (agreed && (checkOk(agreed) || seen[agreed])) { done({ value: agreed, kind: 'vin', checked: checkOk(agreed), via: 'text' }); return r; }
+            offer(agreed ? { value: agreed, kind: 'vin', checked: checkOk(agreed), via: 'text' } : r);
+            read.textContent = 'Reading… hold steady, or tap the VIN below if it’s right.';
+          } else if (!/Reading…/.test(read.textContent)) read.textContent = 'Looking for the VIN…';
           return r;
         }).catch(function (e) { busy = false; read.textContent = (e && e.message) || 'Something went wrong. Try again.'; return null; });
     }
@@ -361,7 +459,17 @@
       .then(function (s) {
         if (closed) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
         stream = s; video.srcObject = s;
-        var track = s.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
+        track = s.getVideoTracks()[0];
+        var caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.zoom && caps.zoom.max >= 2) {
+          // Zoom lets people stay far enough back for the camera to focus on a small plate.
+          var zb = el.querySelector('.vs-zoom'), levels = [1, 2, 3].filter(function (z) { return z >= (caps.zoom.min || 1) && z <= caps.zoom.max; }), zi = 0;
+          zb.hidden = false;
+          zb.addEventListener('click', function () {
+            zi = (zi + 1) % levels.length;
+            track.applyConstraints({ advanced: [{ zoom: levels[zi] }] }).then(function () { zb.textContent = 'Zoom ' + levels[zi] + '×'; reads = []; }).catch(function () {});
+          });
+        }
         if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
         if (caps.torch) {
           var tb = el.querySelector('.vs-torch'); tb.style.visibility = ''; tb.removeAttribute('aria-hidden');
