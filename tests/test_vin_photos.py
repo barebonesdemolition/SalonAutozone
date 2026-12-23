@@ -39,3 +39,10 @@ def test_offline_and_unknown_cars_have_no_photo():
     with TestClient(app) as c:
         assert c.get("/api/vin/photo/1HGCM82633A004352").json() == {"photo": None}  # tests run offline
         assert c.get("/api/vin/photo/nonsense").json() == {"photo": None}
+
+
+def test_model_photo_endpoint():
+    with TestClient(app) as c:
+        r = c.get("/api/vin/model-photo", params={"make": "Toyota", "model": "Corolla", "year": "2004"})
+        assert r.status_code == 200 and r.json() == {"photo": None}  # tests run offline
+        assert c.get("/api/vin/model-photo", params={"make": "Toyota"}).status_code == 422
