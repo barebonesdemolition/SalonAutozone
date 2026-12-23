@@ -67,7 +67,7 @@ async def _wikipedia_photo(make: str, model: str, generation: Optional[str], yea
                 r = await client.get(WIKI_API, params={
                     "action": "query", "format": "json", "generator": "search", "gsrsearch": q,
                     "gsrlimit": 3, "gsrnamespace": 0, "prop": "pageimages", "piprop": "thumbnail|name",
-                    "pithumbsize": 800, "redirects": 1,
+                    "pithumbsize": 1600, "redirects": 1,
                 })
                 pages = (r.json().get("query") or {}).get("pages") or {}
             except (httpx.HTTPError, ValueError):
@@ -95,7 +95,7 @@ async def photo_for(decoded: dict) -> Optional[dict]:
     vin, make, model = decoded.get("vin") or "", decoded.get("make"), decoded.get("model")
     if not make or not model or os.getenv("VIN_DECODER_OFFLINE") == "1":
         return None
-    key = f"{vin}|{make}|{model}|{decoded.get('year')}"
+    key = f"v2|{vin}|{make}|{model}|{decoded.get('year')}"
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < TTL:
         return hit[1]
