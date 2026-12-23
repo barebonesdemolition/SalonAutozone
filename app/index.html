@@ -52,6 +52,15 @@
 
 /* ---------- Browse area ---------- */
 .browse { padding-top: 22px; }
+/* Your car stays in view while you browse parts */
+.carbar { position: sticky; top: calc(var(--header-h) + 6px); z-index: 60; display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; padding: 8px 10px 8px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 18px rgba(14,42,43,.1); }
+.carbar img { width: 104px; height: 70px; flex: none; object-fit: cover; border-radius: 10px; background: #e9efee; }
+.carbar img.sil { object-fit: contain; padding: 8px; }
+.carbar .t { flex: 1; min-width: 0; line-height: 1.25; }
+.carbar .t span { display: block; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.carbar .t b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16.5px; }
+.carbar .btn { flex: none; min-height: 40px; padding: 6px 12px; }
+@media (min-width: 900px) { .carbar img { width: 150px; height: 96px; } .carbar .t b { font-size: 20px; } }
 .seg { display: inline-grid; grid-template-columns: 1fr 1fr; background: #e7eceb; border-radius: 12px; padding: 4px; }
 .seg button { min-height: 42px; padding: 0 22px; border: 0; border-radius: 9px; background: none; font-weight: 700; color: var(--muted); }
 .seg button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(14, 42, 43, .15); }
@@ -154,6 +163,12 @@
  <div class="seg" role="tablist" aria-label="What are you looking for?">
   <button role="tab" id="t-parts" aria-selected="true" data-act="market" data-v="parts">Parts</button>
   <button role="tab" id="t-vehicles" aria-selected="false" data-act="market" data-v="vehicles">Cars</button>
+ </div>
+
+ <div class="carbar" id="carbar" hidden>
+  <img id="carbar-pic" src="/static/silhouettes/generic.svg" alt="" class="sil">
+  <div class="t"><span>Parts for your</span><b id="carbar-name"></b></div>
+  <button type="button" class="btn btn-ghost" data-act="open" data-v="car-modal">Change</button>
  </div>
 
  <div class="toolbar">
@@ -334,6 +349,7 @@
   $('s-q').placeholder = parts ? 'Brake pads, alternator, Corolla…' : 'RAV4, Hilux, Mercedes…';
   $('cats').hidden = !parts;
   $('mycar').hidden = !parts;
+  updateCarBar(json('fitmentVehicle'));
   $('s-cat').hidden = !parts;
   updateOnlyFit();
   $('feat-sec').hidden = true;
@@ -546,7 +562,28 @@
   var v = json('fitmentVehicle');
   $('f-only').style.display = (tab === 'parts' && v && v.make) ? 'inline-flex' : 'none';
  }
+ // A photo of the car: this car via its VIN, or an example of the model.
+ function updateCarBar(v) {
+  var bar = $('carbar');
+  if (!v || !v.make || tab !== 'parts') { bar.hidden = true; return; }
+  bar.hidden = false;
+  $('carbar-name').textContent = [v.year, v.make, v.model].filter(Boolean).join(' ');
+  var pic = $('carbar-pic');
+  function show(url) { pic.src = url; pic.classList.remove('sil'); pic.alt = 'Photo of a ' + $('carbar-name').textContent; }
+  if (v.photo) { show(v.photo); return; }
+  pic.src = '/static/silhouettes/generic.svg'; pic.classList.add('sil'); pic.alt = '';
+  var url = v.vin ? '/api/vin/photo/' + encodeURIComponent(v.vin)
+   : '/api/vin/model-photo?' + new URLSearchParams({ make: v.make, model: v.model || '', year: v.year || '' }).toString();
+  fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+   var p = d && d.photo; if (!p || !p.url) return;
+   var now = json('fitmentVehicle');
+   if (now && now.make === v.make && now.model === v.model && now.year === v.year) { now.photo = p.url; ls.set('fitmentVehicle', JSON.stringify(now)); }
+   show(p.url);
+  }).catch(function () {});
+  pic.onerror = function () { pic.onerror = null; pic.src = '/static/silhouettes/generic.svg'; pic.classList.add('sil'); };
+ }
  function fitLabel(v) {
+  updateCarBar(v);
   var car = $('mycar');
   if (v && v.make) {
    $('fit-label').textContent = [v.year, v.make, v.model].filter(Boolean).join(' ');
@@ -758,6 +795,7 @@
    $('s-year').value = requestedYear || '';
    if (requestedModel && requestedYear) {
     var rv = { make: requestedMake, model: requestedModel, year: requestedYear };
+    if (requested.get('vin')) rv.vin = requested.get('vin');
     setFitSelects(rv); fitLabel(rv);
     ls.set('fitmentVehicle', JSON.stringify(rv));
    }

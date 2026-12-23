@@ -66,6 +66,17 @@ async def vin_photo(vin: str):
     return {"photo": await photo_for(decoded)}
 
 
+@router.get("/model-photo")
+async def model_photo(
+    make: str = Query(..., min_length=1, max_length=40),
+    model: str = Query(..., min_length=1, max_length=60),
+    year: str = Query("", max_length=4),
+):
+    """An example photo of this make and model (for cars saved without a VIN)."""
+    from app.services.vehicle_photos import photo_for
+    return {"photo": await photo_for({"vin": "", "make": make, "model": model, "year": year or None})}
+
+
 @router.get("/recalls")
 async def vehicle_recalls(
     make: str = Query(..., min_length=1, max_length=40),

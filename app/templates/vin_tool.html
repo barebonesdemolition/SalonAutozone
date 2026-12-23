@@ -50,8 +50,8 @@
 .car-head.has-photo { flex-direction: column; align-items: stretch; }
 .car-photo { margin: -18px -18px 4px; position: relative; background: var(--teal-50); border-radius: var(--r-md) var(--r-md) 0 0; overflow: hidden; }
 .car-photo .stage { position: relative; background: #e9efee; }
-/* Big and whole: the full car is shown (no cropping), up to 560px tall on large screens. */
-.car-photo img.main { display: block; width: 100%; height: clamp(260px, 68vw, 560px); object-fit: contain; opacity: 1; cursor: zoom-in; }
+/* The whole car, fitted to the screen (no cropping), up to 400px tall. */
+.car-photo img.main { display: block; width: 100%; height: clamp(210px, 56vw, 400px); object-fit: contain; opacity: 1; cursor: zoom-in; }
 .car-photo figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 12px 9px; font-size: 13px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
 .car-photo figcaption a { color: #fff; }
 .car-photo .zoom { position: absolute; top: 10px; right: 10px; border: 0; border-radius: 99px; padding: 8px 12px; background: rgba(14,42,43,.78); color: #fff; font: 700 13px var(--font); cursor: pointer; }
@@ -253,6 +253,7 @@
   if (make) q.set('make', make);
   if (r.model) q.set('model', chassis ? r.model.split(' / ')[0] : r.model);
   if (r.year) q.set('year', r.year);
+  if (r.vin) q.set('vin', r.vin);
   h += '<div class="actions"><a class="btn btn-primary btn-lg" href="/?' + q.toString() + '">Shop parts for this car</a>' +
    '<button type="button" class="btn btn-ghost btn-lg" id="save-garage">Save to my garage</button></div>';
 
@@ -272,7 +273,7 @@
   });
   if (chassis) $('ch-year').addEventListener('change', function () {
    r.year = this.value || null;
-   var q2 = new URLSearchParams(); q2.set('make', make); q2.set('model', r.model.split(' / ')[0]); if (r.year) q2.set('year', r.year);
+   var q2 = new URLSearchParams(); q2.set('make', make); q2.set('model', r.model.split(' / ')[0]); if (r.year) q2.set('year', r.year); q2.set('vin', r.vin);
    out.querySelector('.actions a.btn-primary').href = '/?' + q2.toString();
   });
  }
