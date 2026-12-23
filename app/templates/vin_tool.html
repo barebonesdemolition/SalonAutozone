@@ -184,7 +184,7 @@
    ['Body', r.body_class], ['Engine', r.engine], ['Fuel', r.fuel_type], ['Gearbox', r.transmission],
    ['Drive', r.drive_type], ['Built in', r.plant_country ? titleCase(r.plant_country) : r.country_of_origin], ['Manufacturer', r.manufacturer ? titleCase(r.manufacturer) : ''], ['Doors', r.doors]
   ].filter(function (s) { return s[1]; });
-  var nhtsa = r.source === 'NHTSA';
+  var nhtsa = r.source === 'NHTSA' || r.source === 'auto.dev';
   var h = '<section class="panel car-head"><img src="' + esc(r.placeholder || '/static/silhouettes/generic.svg') + '" alt=""><div>' +
    '<h2>' + esc(title) + '</h2><div class="vin">' + esc(r.vin) + '</div>' +
    '<span class="source' + (nhtsa || chassis ? '' : ' basic') + '">' + (chassis ? 'Decoded from the chassis number' : nhtsa ? 'Full details' : 'Basic details from the VIN') + '</span></div></section>';
