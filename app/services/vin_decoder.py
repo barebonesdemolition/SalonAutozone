@@ -308,6 +308,18 @@ def _clean(value) -> Optional[str]:
 # ---------------------------------------------------------------------------
 # NHTSA (free) lookup
 # ---------------------------------------------------------------------------
+async def _get_with_retry(url: str, params: Optional[dict] = None) -> httpx.Response:
+    """GET with one retry: NHTSA often times out on the first call after a quiet spell."""
+    last: Exception = httpx.TransportError("no attempt")
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=NHTSA_TIMEOUT_SECONDS) as client:
+                return await client.get(url, params=params)
+        except httpx.TransportError as exc:  # timeouts and connection errors only
+            last = exc
+    raise last
+
+
 async def fetch_nhtsa(vin: str) -> Optional[dict]:
     """Return NHTSA's decoded row for this VIN, or None if NHTSA can't be reached."""
     if os.getenv("VIN_DECODER_OFFLINE") == "1":  # tests: never call the internet
@@ -317,10 +329,9 @@ async def fetch_nhtsa(vin: str) -> Optional[dict]:
     if hit and now - hit[0] < CACHE_TTL_SECONDS:
         return hit[1]
     try:
-        async with httpx.AsyncClient(timeout=NHTSA_TIMEOUT_SECONDS) as client:
-            response = await client.get(NHTSA_URL.format(vin=vin))
-            response.raise_for_status()
-            results = response.json().get("Results") or []
+        response = await _get_with_retry(NHTSA_URL.format(vin=vin))
+        response.raise_for_status()
+        results = response.json().get("Results") or []
     except (httpx.HTTPError, ValueError):
         return None
     row = results[0] if results else None
@@ -590,13 +601,12 @@ async def fetch_recalls(make: str, model: str, year) -> Optional[list[dict]]:
     if hit and now - hit[0] < CACHE_TTL_SECONDS:
         return hit[1]
     try:
-        async with httpx.AsyncClient(timeout=NHTSA_TIMEOUT_SECONDS) as client:
-            response = await client.get(RECALLS_URL, params={"make": make, "model": model, "modelYear": year})
-            if response.status_code == 400:  # NHTSA answers 400 for makes/models it doesn't know
-                rows = []
-            else:
-                response.raise_for_status()
-                rows = response.json().get("results") or []
+        response = await _get_with_retry(RECALLS_URL, params={"make": make, "model": model, "modelYear": year})
+        if response.status_code == 400:  # NHTSA answers 400 for makes/models it doesn't know
+            rows = []
+        else:
+            response.raise_for_status()
+            rows = response.json().get("results") or []
     except (httpx.HTTPError, ValueError):
         return None
     recalls = [{

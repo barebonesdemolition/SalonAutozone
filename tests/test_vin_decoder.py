@@ -182,3 +182,23 @@ def test_recalls_endpoint_when_nhtsa_down(monkeypatch):
         return None
     monkeypatch.setattr(vd, "fetch_recalls", down)
     assert TestClient(app).get("/api/vin/recalls?make=Honda&model=Accord&year=2003").status_code == 503
+
+
+def test_nhtsa_retries_once_after_timeout(monkeypatch):
+    import httpx
+    calls = []
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, url, params=None):
+            calls.append(url)
+            if len(calls) == 1:
+                raise httpx.ConnectTimeout("slow")
+            return httpx.Response(200, json={"results": []}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(vd.httpx, "AsyncClient", FakeClient)
+    vd._recall_cache.clear()
+    assert run(vd.fetch_recalls("Toyota", "Corolla", 2012)) == []
+    assert len(calls) == 2
