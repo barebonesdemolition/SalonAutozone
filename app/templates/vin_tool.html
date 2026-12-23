@@ -49,11 +49,18 @@
 .car-head img { width: 104px; height: auto; flex-shrink: 0; opacity: .85; }
 .car-head.has-photo { flex-direction: column; align-items: stretch; }
 .car-photo { margin: -18px -18px 4px; position: relative; background: var(--teal-50); border-radius: var(--r-md) var(--r-md) 0 0; overflow: hidden; }
-.car-photo img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: cover; opacity: 1; aspect-ratio: 16 / 9; }
-.car-photo figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 12px 8px; font-size: 12.5px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+.car-photo .stage { position: relative; background: #e9efee; }
+/* Big and whole: the full car is shown (no cropping), up to 560px tall on large screens. */
+.car-photo img.main { display: block; width: 100%; height: clamp(260px, 68vw, 560px); object-fit: contain; opacity: 1; cursor: zoom-in; }
+.car-photo figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 12px 9px; font-size: 13px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
 .car-photo figcaption a { color: #fff; }
-.car-photo .thumbs { display: flex; gap: 6px; padding: 6px; overflow-x: auto; background: #0e2a2b; }
-.car-photo .thumbs img { width: 76px; height: 54px; aspect-ratio: auto; border-radius: 6px; cursor: pointer; flex: none; }
+.car-photo .zoom { position: absolute; top: 10px; right: 10px; border: 0; border-radius: 99px; padding: 8px 12px; background: rgba(14,42,43,.78); color: #fff; font: 700 13px var(--font); cursor: pointer; }
+.car-photo .thumbs { display: flex; gap: 8px; padding: 8px; overflow-x: auto; background: #0e2a2b; }
+.car-photo .thumbs img { width: 104px; height: 74px; object-fit: cover; border-radius: 8px; cursor: pointer; flex: none; opacity: .7; border: 2px solid transparent; }
+.car-photo .thumbs img.on { opacity: 1; border-color: var(--gold); }
+.lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
+.lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.lightbox button { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; width: 46px; height: 46px; border-radius: 99px; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 26px; cursor: pointer; }
 .car-head h2 { font-size: clamp(24px, 4.6vw, 34px); }
 .car-head .vin { margin-top: 6px; font-weight: 700; letter-spacing: .1em; color: var(--muted); font-size: 14px; word-break: break-all; }
 .source { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 6px; background: var(--teal-50); color: var(--teal-600); }
@@ -187,12 +194,30 @@
    if (!p || !p.url || !head || !head.isConnected) return;
    var fig = document.createElement('figure');
    fig.className = 'car-photo';
-   var thumbs = (p.more || []).length ? '<div class="thumbs">' + [p.url].concat(p.more).map(function (u) { return '<img src="' + esc(u) + '" alt="" loading="lazy">'; }).join('') + '</div>' : '';
-   fig.innerHTML = '<img class="main" src="' + esc(p.url) + '" alt="' + esc(p.caption) + '">' +
-    '<figcaption>' + esc(p.caption) + (p.kind === 'model' ? ' (not this exact car)' : '') + ' · <a href="' + esc(p.credit_url) + '" target="_blank" rel="noopener">' + esc(p.credit) + '</a></figcaption>' + thumbs;
+   var all = [p.url].concat(p.more || []);
+   var thumbs = all.length > 1 ? '<div class="thumbs">' + all.map(function (u, k) { return '<img src="' + esc(u) + '" alt="Photo ' + (k + 1) + '" loading="lazy"' + (k ? '' : ' class="on"') + '>'; }).join('') + '</div>' : '';
+   fig.innerHTML = '<div class="stage"><img class="main" src="' + esc(p.url) + '" alt="' + esc(p.caption) + '">' +
+    '<button type="button" class="zoom" aria-label="See the photo full screen">⤢ Full screen</button>' +
+    '<figcaption>' + esc(p.caption) + (p.kind === 'model' ? ' (not this exact car)' : '') + ' · <a href="' + esc(p.credit_url) + '" target="_blank" rel="noopener">' + esc(p.credit) + '</a></figcaption></div>' + thumbs;
    var main = fig.querySelector('img.main');
    main.addEventListener('error', function () { fig.remove(); head.classList.remove('has-photo'); var s = head.querySelector(':scope > img'); if (s) s.hidden = false; });
-   fig.querySelectorAll('.thumbs img').forEach(function (t) { t.addEventListener('click', function () { main.src = t.src; }); });
+   fig.querySelectorAll('.thumbs img').forEach(function (t) {
+    t.addEventListener('click', function () {
+     main.src = t.src;
+     fig.querySelectorAll('.thumbs img').forEach(function (x) { x.classList.toggle('on', x === t); });
+    });
+   });
+   function openBig() {
+    var lb = document.createElement('div');
+    lb.className = 'lightbox'; lb.setAttribute('role', 'dialog'); lb.setAttribute('aria-label', 'Car photo');
+    lb.innerHTML = '<img src="' + esc(main.src) + '" alt="' + esc(p.caption) + '"><button type="button" aria-label="Close">×</button>';
+    function close() { lb.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    lb.addEventListener('click', close); document.addEventListener('keydown', onKey);
+    document.body.appendChild(lb); lb.querySelector('button').focus();
+   }
+   main.addEventListener('click', openBig);
+   fig.querySelector('.zoom').addEventListener('click', openBig);
    var sil = head.querySelector(':scope > img'); if (sil) sil.hidden = true;
    head.classList.add('has-photo');
    head.insertBefore(fig, head.firstChild);
