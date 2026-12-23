@@ -13,6 +13,7 @@ instead of a 17-character VIN. Those can't be decoded by any VIN decoder.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 
@@ -330,6 +331,78 @@ async def fetch_nhtsa(vin: str) -> Optional[dict]:
     return row
 
 
+# ---------------------------------------------------------------------------
+# Auto.dev (paid, worldwide). Used when NHTSA can't name the model, which is
+# common for cars built for Europe, Asia and Africa. Needs AUTO_DEV_API_KEY.
+# Billed per VIN per day, so results are cached for 30 days.
+# ---------------------------------------------------------------------------
+AUTODEV_URL = "https://api.auto.dev/vin/{vin}"
+_autodev_cache: dict[str, tuple[float, Optional[dict]]] = {}
+
+
+def autodev_enabled() -> bool:
+    return bool(os.getenv("AUTO_DEV_API_KEY", "").strip()) and os.getenv("VIN_DECODER_OFFLINE") != "1"
+
+
+async def fetch_autodev(vin: str) -> Optional[dict]:
+    """Auto.dev's answer for this VIN ({} when it has no data), or None if unavailable."""
+    if not autodev_enabled():
+        return None
+    now = time.time()
+    hit = _autodev_cache.get(vin)
+    if hit and now - hit[0] < CACHE_TTL_SECONDS:
+        return hit[1]
+    try:
+        async with httpx.AsyncClient(timeout=NHTSA_TIMEOUT_SECONDS) as client:
+            response = await client.get(
+                AUTODEV_URL.format(vin=vin),
+                headers={"Authorization": "Bearer " + os.environ["AUTO_DEV_API_KEY"].strip()},
+            )
+    except httpx.HTTPError:
+        return None
+    if response.status_code in (401, 403, 429) or response.status_code >= 500:
+        if response.status_code in (401, 403):
+            logging.getLogger(__name__).warning("Auto.dev refused the API key (HTTP %s)", response.status_code)
+        return None  # don't cache: the key or the service may come back
+    try:
+        data = response.json() if response.status_code in (200, 207) else {}
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        data = {}
+    if len(_autodev_cache) >= CACHE_MAX_ENTRIES:
+        _autodev_cache.pop(next(iter(_autodev_cache)))
+    _autodev_cache[vin] = (now, data)
+    return data
+
+
+def _scalar(value) -> Optional[str]:
+    if isinstance(value, bool) or value is None or isinstance(value, (dict, list)):
+        return None
+    return _clean(value)
+
+
+def _autodev_fields(data: dict) -> dict:
+    vehicle = data.get("vehicle") if isinstance(data.get("vehicle"), dict) else {}
+    year = vehicle.get("year") or data.get("year")
+    return {
+        "make": _scalar(data.get("make")) or _scalar(vehicle.get("make")),
+        "model": _scalar(data.get("model")) or _scalar(vehicle.get("model")),
+        "year": str(year) if isinstance(year, int) and 1950 < year < 2100 else None,
+        "trim": _scalar(data.get("trim")),
+        "series": _scalar(data.get("style")),
+        "body_class": _scalar(data.get("body")),
+        "vehicle_type": _scalar(data.get("type")) or _scalar(vehicle.get("type")),
+        "engine": _scalar(data.get("engine")),
+        "drive_type": _scalar(data.get("drive")),
+        "transmission": _scalar(data.get("transmission")),
+        "doors": _scalar(data.get("doors")),
+        "fuel_type": _scalar(data.get("fuel")),
+        "manufacturer": _scalar(vehicle.get("manufacturer")),
+        "plant_country": _scalar(data.get("origin")),
+    }
+
+
 def _nhtsa_fields(row: dict) -> dict:
     engine_parts = []
     if _clean(row.get("DisplacementL")):
@@ -479,6 +552,20 @@ async def decode(raw_vin: str, use_online: bool = True) -> dict:
                     "The online decoder has no details for this VIN (common for cars built for "
                     "Europe, Japan or Africa), so only basic details are shown."
                 )
+
+    # NHTSA couldn't name the model (usual for cars not built for the US): ask Auto.dev.
+    if use_online and not result["model"] and autodev_enabled():
+        data = await fetch_autodev(vin)
+        found = _autodev_fields(data) if data else {}
+        if found.get("model") or (found.get("make") and not result["make"]):
+            result["source"] = "auto.dev"
+            for key, value in found.items():
+                if value is not None and (key != "year" or not is_north_american_spec(vin) or not result["year"]):
+                    result[key] = value
+            if found.get("year"):
+                result["model_year_candidates"] = [int(found["year"])]
+            # The basic-details notices no longer apply.
+            result["warnings"] = warnings = [w for w in warnings if "only basic details" not in w and "model year could be" not in w]
 
     if not result["make"]:
         warnings.append("We don't recognise this manufacturer code yet.")

@@ -80,8 +80,8 @@ async def check(vin: Optional[str], make: Optional[str], model: Optional[str], y
             if not (d["year_from"] - 1 <= listed_year <= d["year_to"] + 1):
                 return {"status": "mismatch", "title": title,
                         "note": f"This model was built about {d['year_from']}–{d['year_to']}, but the listing says {listed_year}."}
-        elif d.get("year") and vin_decoder.is_north_american_spec(d["vin"]):
-            # Only North American VINs reliably hold the year.
+        elif d.get("year") and (vin_decoder.is_north_american_spec(d["vin"]) or d.get("source") == "auto.dev"):
+            # North American VINs hold the year; Auto.dev knows it for others.
             if abs(int(d["year"]) - listed_year) > 1:
                 return {"status": "mismatch", "title": title,
                         "note": f"The VIN says the car is from {d['year']}, but the listing says {listed_year}."}
